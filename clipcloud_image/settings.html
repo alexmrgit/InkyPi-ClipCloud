@@ -1,0 +1,231 @@
+<style>
+    /* colors come from InkyPi's theme variables, so light and dark mode both work */
+    .cc-hint { font-size: 0.85em; color: var(--text-secondary); margin-top: 4px; }
+    .cc-status { color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.9em; line-height: 1.45; }
+    .cc-status a { color: var(--accent-primary); }
+    .cc-status img { max-width: 100%; max-height: 160px; border-radius: 4px; display: block; margin: 6px 0; }
+    .cc-status .cc-err { color: var(--failure-color); }
+    .cc-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .cc-row > .form-group { flex: 1 1 160px; }
+    .cc-switch { display: flex; align-items: center; gap: 10px; margin: 8px 0; color: var(--text-primary); }
+    .cc-switch .toggle-container { flex: 0 0 50px; }
+</style>
+
+<input type="hidden" id="frameKey" name="frameKey" value="">
+
+<div id="ccStatus" class="cc-status">Loading status...</div>
+
+<div class="form-group">
+    <label for="promptSource" class="form-label">Picture ideas:</label>
+    <select id="promptSource" name="promptSource" class="form-input" onchange="ccShowSource()">
+        <option value="daily" selected>Daily theme (season, weather, holidays)</option>
+        <option value="list">Random from my list</option>
+        <option value="fixed">One prompt, new variation each time</option>
+    </select>
+</div>
+
+<div id="ccFixed" class="form-group">
+    <label for="prompt" class="form-label">Prompt:</label>
+    <input type="text" id="prompt" name="prompt" class="form-input" placeholder="A lighthouse on a rocky coast at sunset">
+    <div class="cc-hint">Describe the scene in English: subject, place, light. Avoid text in the picture.</div>
+</div>
+
+<div id="ccList" class="form-group">
+    <label for="promptList" class="form-label">Prompts (one per line):</label>
+    <textarea id="promptList" name="promptList" class="form-input" rows="6" placeholder="A red fox in a snowy forest&#10;A harbor with fishing boats at dawn&#10;A cozy reading corner with a cat"></textarea>
+    <label for="listOrder" class="form-label">Order:</label>
+    <select id="listOrder" name="listOrder" class="form-input">
+        <option value="random" selected>Random</option>
+        <option value="order">In order</option>
+    </select>
+</div>
+
+<div id="ccDaily" class="form-group">
+    <label for="themeSubjects" class="form-label">Subjects (optional, one per line):</label>
+    <textarea id="themeSubjects" name="themeSubjects" class="form-input" rows="4" placeholder="Empty: 30 built-in subjects (lighthouse, fox, harbor, mountain village...)"></textarea>
+    <div class="cc-hint">Each picture gets a subject, painted in the season and weather of the day it is shown.</div>
+
+    <div class="cc-switch">
+        <span class="toggle-container">
+        <input type="checkbox" id="useWeatherBox" class="toggle-checkbox" checked onchange="ccSync('useWeather')">
+        <label for="useWeatherBox" class="toggle-label"></label>
+    </span>
+        <span>Use the weather forecast (Open-Meteo, free, no key)</span>
+    </div>
+    <input type="hidden" id="useWeather" name="useWeather" value="true">
+
+    <div class="cc-switch">
+        <span class="toggle-container">
+        <input type="checkbox" id="useHolidaysBox" class="toggle-checkbox" checked onchange="ccSync('useHolidays')">
+        <label for="useHolidaysBox" class="toggle-label"></label>
+    </span>
+        <span>Holidays (New Year, Valentine's Day, Halloween, Christmas)</span>
+    </div>
+    <input type="hidden" id="useHolidays" name="useHolidays" value="true">
+
+    <div class="form-group">
+        <label class="form-label">Location:</label>
+        <input type="text" id="latitude" name="latitude" class="form-input" placeholder="Latitude">
+        <input type="text" id="longitude" name="longitude" class="form-input" placeholder="Longitude">
+    </div>
+    <div class="cc-hint">Leave empty to use the location of your Weather plugin. South of the equator the seasons are flipped.</div>
+</div>
+
+<div class="cc-row">
+    <div class="form-group">
+        <label for="style" class="form-label">Style:</label>
+        <select id="style" name="style" class="form-input">
+            {% for value, label in clipcloud_styles %}
+            <option value="{{ value }}" {% if value == "auto" %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="screenColors" class="form-label">Screen:</label>
+        <select id="screenColors" name="screenColors" class="form-input">
+            <option value="color" selected>Color (6 or 7 colors)</option>
+            <option value="bw">Black and white</option>
+        </select>
+    </div>
+    <div class="form-group">
+        <label for="fit" class="form-label">Fit:</label>
+        <select id="fit" name="fit" class="form-input">
+            <option value="fill" selected>Fill the screen</option>
+            <option value="blur">Whole picture, blurred edges</option>
+            <option value="white">Whole picture, white edges</option>
+        </select>
+    </div>
+</div>
+
+<div class="cc-switch">
+    <span class="toggle-container">
+        <input type="checkbox" id="einkHintBox" class="toggle-checkbox" checked onchange="ccSync('einkHint')">
+        <label for="einkHintBox" class="toggle-label"></label>
+    </span>
+    <span>E-ink look: flat color illustration, or ink drawing for black and white screens. Used with "Best for e-ink" and the size-only styles; art styles keep their own look.</span>
+</div>
+<input type="hidden" id="einkHint" name="einkHint" value="true">
+
+<details class="form-group" style="margin-top: 10px;">
+    <summary class="form-label" style="cursor: pointer;">More settings</summary>
+
+    <div class="form-group">
+        <label for="route" class="form-label">Pay with:</label>
+        <select id="route" name="route" class="form-input" onchange="ccRefreshStatus()">
+            {% for value, label, env, soon in clipcloud_routes %}
+            {% if soon %}
+            <option value="{{ value }}" disabled>{{ label }} (coming soon)</option>
+            {% else %}
+            <option value="{{ value }}" {% if value == "direct" %}selected{% endif %}>{{ label }} ({{ env }})</option>
+            {% endif %}
+            {% endfor %}
+            <option value="rapidapi" disabled>RapidAPI (coming later)</option>
+        </select>
+        <div class="cc-hint">Add the key on the API Keys page. A free ClipCloud key gives 25 pictures a day.</div>
+    </div>
+
+    <div class="form-group">
+        <label for="dailyLimit" class="form-label">New pictures a day, at most:</label>
+        <input type="number" id="dailyLimit" name="dailyLimit" class="form-input" min="1" max="500" value="{{ clipcloud_default_limit }}">
+        <div class="cc-hint">Counted for all ClipCloud frames on this device with the same key.</div>
+    </div>
+
+    <div class="form-group">
+        <label for="negativePrompt" class="form-label">Avoid in the picture:</label>
+        <input type="text" id="negativePrompt" name="negativePrompt" class="form-input" value="{{ clipcloud_default_negative }}">
+    </div>
+</details>
+
+<script>
+    function ccShowSource() {
+        const v = document.getElementById('promptSource').value;
+        document.getElementById('ccFixed').style.display = v === 'fixed' ? '' : 'none';
+        document.getElementById('ccList').style.display = v === 'list' ? '' : 'none';
+        document.getElementById('ccDaily').style.display = v === 'daily' ? '' : 'none';
+    }
+
+    function ccSync(name) {
+        document.getElementById(name).value = document.getElementById(name + 'Box').checked ? 'true' : 'false';
+    }
+
+    function ccSetSwitch(name, value) {
+        const on = value !== 'false';
+        document.getElementById(name + 'Box').checked = on;
+        document.getElementById(name).value = on ? 'true' : 'false';
+    }
+
+    function ccEsc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+    }
+
+    function ccNewFrameKey() {
+        // crypto.randomUUID needs https; InkyPi is served over plain http on the home network
+        return 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    }
+
+    let ccTimer = null;
+    async function ccRefreshStatus() {
+        clearTimeout(ccTimer);
+        ccTimer = setTimeout(ccRefreshStatus, 30000);
+        if (document.hidden) return;  // no calls while the tab is in the background
+        const box = document.getElementById('ccStatus');
+        try {
+            const form = new FormData(document.getElementById('settingsForm'));
+            const res = await fetch('/plugin/clipcloud_image/status', {method: 'POST', body: form});
+            const s = await res.json();
+            const lines = [];
+            if (!s.key_set) {
+                lines.push(`<span class="cc-err">Add ${ccEsc(s.key_name)} on the <a href="/api-keys">API Keys</a> page.</span>`);
+            } else if (s.key_error) {
+                lines.push(`<span class="cc-err">${ccEsc(s.key_error)}</span>`);
+            }
+            if (s.balance) {
+                lines.push(`Free pictures left today: <b>${ccEsc(s.balance.free_balance)}</b> of 25` +
+                    (s.balance.balance > 0 ? '. Your paid balance is used first.' : ''));
+            }
+            lines.push(`Started today on this device: ${ccEsc(s.used_today)} of ${ccEsc(s.daily_limit)}`);
+            if (s.current) {
+                lines.push(`<b>On screen:</b> ${ccEsc(s.current.prompt)}`);
+                lines.push(`<img src="${ccEsc(s.current.url)}" alt="current picture">`);
+            }
+            (s.pending || []).forEach(p => lines.push(`<b>Next picture</b> in the making for ${s.pending.length > 1 ? '' : 'about '}${ccEsc(p.minutes)} min: ${ccEsc(p.prompt)}`));
+            if (s.ready) lines.push(`Ready and waiting for the next refresh: ${ccEsc(s.ready)}`);
+            if (!s.current && !(s.pending || []).length && s.key_set) {
+                lines.push('No picture yet. Press Update Now (or add it to a playlist) to start one. It takes 1 to 15 minutes.');
+            }
+            if (s.blocked) lines.push('<span class="cc-err">The content filter blocked this prompt. Change it to continue.</span>');
+            if (s.next_theme) lines.push(`Next theme: <i>${ccEsc(s.next_theme)}</i>`);
+            if (document.getElementById('style').value === 'auto') lines.push(`Size for this screen: ${ccEsc(s.auto_style)}`);
+            if (s.last_error) lines.push(`<span class="cc-err">Last problem: ${ccEsc(s.last_error)}</span>`);
+            box.innerHTML = lines.join('<br>');
+        } catch (e) {
+            box.textContent = 'Status is not available right now.';
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        if (loadPluginSettings) {
+            const fields = ['frameKey', 'promptSource', 'prompt', 'promptList', 'listOrder', 'themeSubjects',
+                            'latitude', 'longitude', 'style', 'screenColors', 'fit', 'route', 'dailyLimit', 'negativePrompt'];
+            fields.forEach(name => {
+                const el = document.getElementById(name);
+                if (el && pluginSettings[name] !== undefined && pluginSettings[name] !== null) el.value = pluginSettings[name];
+            });
+            ['useWeather', 'useHolidays', 'einkHint'].forEach(name => ccSetSwitch(name, pluginSettings[name]));
+        }
+        // each new instance gets its own picture queue
+        const frameKey = document.getElementById('frameKey');
+        if (!frameKey.value) frameKey.value = ccNewFrameKey();
+        const form = document.getElementById('settingsForm');
+        form.addEventListener('reset', () => setTimeout(() => {
+            // InkyPi resets the form after "Add to Playlist": show the right section again,
+            // and give the next instance its own queue
+            ['useWeather', 'useHolidays', 'einkHint'].forEach(name => ccSync(name));
+            if (!loadPluginSettings) frameKey.value = ccNewFrameKey();
+            ccShowSource();
+        }, 0));
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) ccRefreshStatus(); });
+        ccShowSource();
+        ccRefreshStatus();
+    });
+</script>

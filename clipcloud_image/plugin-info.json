@@ -1,0 +1,6 @@
+{
+    "display_name": "ClipCloud AI Picture",
+    "id": "clipcloud_image",
+    "class": "ClipCloudImage",
+    "repository": "https://github.com/alexmrgit/InkyPi-ClipCloud"
+}
